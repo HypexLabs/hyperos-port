@@ -1,0 +1,100 @@
+name: HyperOS ROM Porting CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_rom_url:
+        description: 'URL of the Source ROM (ROM to port FROM)'
+        required: true
+        type: string
+      target_rom_url:
+        description: 'URL of the Target Base ROM (ROM to port TO)'
+        required: true
+        type: string
+      codename:
+        description: 'Target Device Codename (e.g., marble, mondrian)'
+        required: true
+        default: 'generic'
+        type: string
+      rom_type:
+        description: 'ROM packaging type'
+        required: true
+        default: 'payload'
+        type: choice
+        options:
+          - payload
+          - fastboot
+      output_type:
+        description: 'Preferred Output Format'
+        required: true
+        default: 'flashable_zip'
+        type: choice
+        options:
+          - flashable_zip
+          - images
+      merge_build_prop:
+        description: 'Merge build.prop files (preserves target hardware details)'
+        required: true
+        default: true
+        type: boolean
+      merge_selinux:
+        description: 'Merge SELinux file contexts'
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  port:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Free Disk Space (CI Optimization)
+        run: |
+          echo "=== Disk space before cleanup ==="
+          df -h
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf "$AGENT_TOOLSDIR"
+          echo "=== Disk space after cleanup ==="
+          df -h
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Setup Tools and Binaries
+        run: |
+          chmod +x scripts/setup_tools.sh
+          ./scripts/setup_tools.sh
+
+      - name: Run Porting Process
+        run: |
+          chmod +x scripts/port_hyperos.sh
+          chmod +x scripts/extract.sh
+          chmod +x scripts/port.sh
+          chmod +x scripts/repack.sh
+          chmod +x scripts/fix_contexts.sh
+          chmod +x scripts/build_prop_merger.py
+          
+          # Run the main orchestrator script
+          ./scripts/port_hyperos.sh \
+            "${{ github.event.inputs.source_rom_url }}" \
+            "${{ github.event.inputs.target_rom_url }}" \
+            "${{ github.event.inputs.codename }}" \
+            "${{ github.event.inputs.rom_type }}" \
+            "${{ github.event.inputs.output_type }}" \
+            "${{ github.event.inputs.merge_build_prop }}" \
+            "${{ github.event.inputs.merge_selinux }}"
+
+      - name: Upload Output ROM Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperOS-Port-${{ github.event.inputs.codename }}
+          path: /tmp/hyperos_port/output/*
+          compression-level: 6
+          retention-days: 7
